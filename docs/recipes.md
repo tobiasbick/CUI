@@ -215,6 +215,8 @@ int main(void) {
 
 The call that matters is `cui_request_wakeup`. An app with nothing to animate sleeps until there is input, so without it the bar would only move when the mouse does. This program uses POSIX threads; on Windows use `CreateThread`, or the pthreads that MinGW provides. For more than a number, protect the shared data with a mutex and copy it out at the start of the frame.
 
+In the loop form the worker can wake the window instead of the frame asking every 50 ms: it calls `cui_app_wake(app)` after each `atomic_store`, and `main` joins the worker after the loop, before `cui_app_destroy`, so the app outlives every wake. See [Other threads](apps.md#other-threads).
+
 ## Something that changes with time
 
 A clock, a countdown or a value you poll has no input to wake the app. Ask for the next frame yourself.

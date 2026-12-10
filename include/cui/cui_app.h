@@ -142,6 +142,11 @@ CUI_API int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backd
  * returns whether the app runs and starts no frame; frame must not destroy the app. Call
  * on the window thread. */
 CUI_API void cui_app_set_live_frame(cui_app *app, void (*frame)(cui_ctx *ui, void *user), void *user);
+/* The one app function another thread may call: ends the window thread's wait in
+ * cui_app_frame, so a result a worker published is drawn without waiting for input. Wakes
+ * that come before the next frame begins share that frame. The app must outlive the call:
+ * join the worker before cui_app_destroy. NULL is ignored. */
+CUI_API void cui_app_wake(cui_app *app);
 
 /* The functions below take NULL for "the app that is running", which is how a
  * cui_app_run callback reaches its window: cui_app_quit(NULL). */

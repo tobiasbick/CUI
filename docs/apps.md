@@ -120,6 +120,8 @@ Do not do slow work in the frame function. Reading a large file or waiting on th
 
 A `cui_ctx` is used from one thread. Run long work on another thread, share plain data with it (an atomic, or a struct behind a mutex), and read that data in the frame function. The worker never calls CUI. While it runs, call `cui_request_wakeup` each frame so the interface keeps up. [Recipes](recipes.md#a-long-task-on-another-thread) has the whole program.
 
+A loop can let the worker wake the window instead, so the interface shows each result at once and sleeps while none comes: the worker calls `cui_app_wake(app)` after it publishes, and the loop joins the worker before `cui_app_destroy`, so the app outlives every call. It is the one CUI function another thread may call, and wakes that come before the next frame begins share that frame. The callback form keeps asking with `cui_request_wakeup`, because `cui_app_run` destroys the app as soon as the window closes, while a worker may still run.
+
 ## What components hand back
 
 Every component returns what happened in this frame. The forms repeat across the library:

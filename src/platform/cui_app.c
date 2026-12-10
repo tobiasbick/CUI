@@ -3,6 +3,19 @@
 #include "cui_platform.h"
 
 static cui_app *cui__current_app;
+
+/* cui_app_wake tells the backend once per frame: a worker that publishes many results posts
+ * one wake, not a queue of them (a Windows thread's message queue holds 10000). The window
+ * thread clears the flag after its wait, before the app reads what the worker published, so
+ * a later wake is posted again and none is lost. */
+#ifdef _MSC_VER
+#include <intrin.h>
+static bool cui__app_wake_claim(cui_app *app) { return _InterlockedExchange(&app->wake_posted, 1) == 0; }
+static void cui__app_wake_reset(cui_app *app) { _InterlockedExchange(&app->wake_posted, 0); }
+#else
+static bool cui__app_wake_claim(cui_app *app) { return __atomic_exchange_n(&app->wake_posted, 1, __ATOMIC_SEQ_CST) == 0; }
+static void cui__app_wake_reset(cui_app *app) { __atomic_store_n(&app->wake_posted, 0, __ATOMIC_SEQ_CST); }
+#endif
 static void cui__app_set_clip(void *user, const char *utf8);
 static const char *cui__app_get_clip(void *user);
 
@@ -205,6 +218,8 @@ void cui_app_destroy(cui_app *app) {
 static cui_app *cui__app_or_current(cui_app *app) { return app ? app : cui__current_app; }
 
 cui_ctx *cui_app_ui(cui_app *app) { app = cui__app_or_current(app); return app ? app->ui : NULL; }
+/** Ends the window thread's wait from any thread; calls before the next frame share one wake. */
+void cui_app_wake(cui_app *app) { if (app && cui__app_wake_claim(app)) cui__plat_wake(app); }
 void cui_app_quit(cui_app *app) { app = cui__app_or_current(app); if (app) app->running = false; }
 bool cui_app_is_software(cui_app *app) { app = cui__app_or_current(app); return app && app->software; }
 void *cui_app_native_window(cui_app *app) { app = cui__app_or_current(app); return app ? cui__plat_native(app) : NULL; }
@@ -421,6 +436,7 @@ bool cui_app_frame(cui_app *app) {
         timeout = wake >= 0 ? wake : -1;
     }
     cui__plat_wait(app, timeout);
+    cui__app_wake_reset(app);
     if (!app->running) return false;
     cui__app_begin(app);
     return true;
