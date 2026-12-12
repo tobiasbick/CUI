@@ -50,7 +50,9 @@ void cui_app_destroy(cui_app *app) { (void)app; }
 bool cui_app_frame(cui_app *app) { (void)app; return false; }
 cui_ctx *cui_app_ui(cui_app *app) { (void)app; return NULL; }
 void cui_app_quit(cui_app *app) { (void)app; }
+/** Ignore interception settings in the web host, which has no native close event. */
 void cui_app_set_intercept_close(cui_app *app, bool intercept) { (void)app; (void)intercept; }
+/** Report no pending native close request in the web host. */
 bool cui_app_close_requested(cui_app *app) { (void)app; return false; }
 void cui_app_set_title(cui_app *app, const char *title) { (void)app; (void)title; }
 bool cui_app_set_custom_title_bar(cui_app *app, bool custom) { (void)app; (void)custom; return false; }
