@@ -2,6 +2,7 @@
  * input with the candidate window at the caret, GLX (loaded at runtime) for
  * OpenGL and XPutImage for the software renderer. Links only against libX11. */
 #include "cui_platform.h"
+#include "cui_wake_pipe.h"
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -11,8 +12,9 @@
 #include <X11/Xresource.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <limits.h>
 #include <locale.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -53,6 +55,7 @@ typedef const char *(*PFN_glXQueryExtensionsString)(Display *, int);
 
 typedef struct {
     Display *dpy;
+    int wake[2];
     int screen;
     Window win;
     cui_x11_window gpu_window;   /* the window as cui_gpu_create takes it (Vulkan) */
@@ -211,6 +214,7 @@ static XIC cui__x11_create_ic(cui__x11 *x) {
     return XCreateIC(x->im, XNInputStyle, style, XNClientWindow, x->win, XNFocusWindow, x->win, NULL);
 }
 
+/** Set up the window and its worker wake channel. */
 bool cui__plat_init(cui_app *app) {
     cui__x11 *x = calloc(1, sizeof *x);
     if (!x) return false;
@@ -219,6 +223,7 @@ bool cui__plat_init(cui_app *app) {
     XInitThreads();
     x->dpy = XOpenDisplay(NULL);
     if (!x->dpy) { free(x); app->plat = NULL; return false; }
+    if (!cui__wake_pipe_open(x->wake)) { XCloseDisplay(x->dpy); free(x); app->plat = NULL; return false; }
     x->screen = DefaultScreen(x->dpy);
     x->scale = cui__x11_dpi_scale(x->dpy);
     Window root = RootWindow(x->dpy, x->screen);
@@ -270,7 +275,7 @@ bool cui__plat_init(cui_app *app) {
     }
     x->win = XCreateWindow(x->dpy, root, x->normal_x, x->normal_y, (unsigned)x->width, (unsigned)x->height, 0, x->depth, InputOutput,
                            x->visual, CWColormap | CWBorderPixel | CWBackPixel | CWEventMask, &swa);
-    if (!x->win) { XCloseDisplay(x->dpy); free(x); app->plat = NULL; return false; }
+    if (!x->win) { cui__wake_pipe_close(x->wake); XCloseDisplay(x->dpy); free(x); app->plat = NULL; return false; }
     x->wm_protocols = XInternAtom(x->dpy, "WM_PROTOCOLS", False);
     x->wm_delete = XInternAtom(x->dpy, "WM_DELETE_WINDOW", False);
     x->net_wm_name = XInternAtom(x->dpy, "_NET_WM_NAME", False);
@@ -390,6 +395,7 @@ void cui__plat_show(cui_app *app) {
     x->mapped = true;
 }
 
+/** Close the wake pipe and release the X11 window resources. */
 void cui__plat_shutdown(cui_app *app) {
     cui__x11 *x = cui__x(app);
     if (!x) return;
@@ -404,6 +410,7 @@ void cui__plat_shutdown(cui_app *app) {
     XDestroyWindow(x->dpy, x->win);
     XFreeColormap(x->dpy, x->cmap);
     XCloseDisplay(x->dpy);
+    cui__wake_pipe_close(x->wake);
     free(x->clip_owned);
     free(x->clip_read);
     free(x);
@@ -872,28 +879,29 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
     }
 }
 
+/** Interrupt the window wait from a worker without touching the UI. */
+void cui__plat_wake(cui_app *app) { cui__wake_pipe_post(cui__x(app)->wake); }
+
+/** Wait for input, a worker wake or the frame deadline. */
 void cui__plat_wait(cui_app *app, double timeout) {
     cui__x11 *x = cui__x(app);
     XFlush(x->dpy);
     /* The connection also carries events that Xlib leaves to others: Mesa takes the Present
-     * events of each OpenGL swap. They wake select without an event for the app, and a frame
+     * events of each OpenGL swap. They wake poll without an event for the app, and a frame
      * for them would swap again and bring the next one, so the wait goes on until an event is
      * the app's or the time is up. */
     double until = timeout > 0 ? cui__plat_now() + timeout : 0;
-    int fd = ConnectionNumber(x->dpy);
-    while (timeout != 0 && !XPending(x->dpy)) {
-        struct timeval tv, *ptv = NULL;
+    struct pollfd fds[] = { { ConnectionNumber(x->dpy), POLLIN, 0 }, { x->wake[0], POLLIN, 0 } };
+    while (!cui__wake_pipe_drain(x->wake) && timeout != 0 && !XPending(x->dpy)) {
+        int ms = -1;
         if (timeout > 0) {
-            double left = until - cui__plat_now();
-            if (left <= 0) break;
-            tv.tv_sec = (long)left;
-            tv.tv_usec = (long)((left - (double)tv.tv_sec) * 1e6);
-            ptv = &tv;
+            double left_ms = (until - cui__plat_now()) * 1000.0;
+            if (left_ms <= 0) break;
+            ms = left_ms < INT_MAX - 1 ? (int)(left_ms + 0.999) : INT_MAX;
         }
-        fd_set set;
-        FD_ZERO(&set);
-        FD_SET(fd, &set);
-        if (select(fd + 1, &set, NULL, NULL, ptv) < 0 && errno != EINTR) break;
+        int ready = poll(fds, 2, ms);
+        if (ready < 0 && errno != EINTR) break;
+        if (ready > 0 && (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
     }
     while (XPending(x->dpy)) {
         XEvent ev;

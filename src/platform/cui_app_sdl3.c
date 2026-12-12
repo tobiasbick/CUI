@@ -17,6 +17,7 @@
 
 typedef struct {
     SDL_Window *win;
+    Uint32 wake_event;
     SDL_GLContext gl;
     SDL_Cursor *cursors[CUI_CURSOR_COUNT];
     cui_cursor cursor;
@@ -146,6 +147,7 @@ static bool SDLCALL cui__sdl3_watch(void *user, SDL_Event *e) {
     return true;
 }
 
+/** Set up the window and its worker wake channel. */
 bool cui__plat_init(cui_app *app) {
     /* The app ID becomes WM_CLASS (X11) and the app_id (Wayland). SDL3 reads the
      * hint in SDL_Init; an SDL_APP_ID the user set in the environment wins over it. */
@@ -153,7 +155,9 @@ bool cui__plat_init(cui_app *app) {
     SDL_SetMainReady();
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) return false;
     cui__sdl3 *s = calloc(1, sizeof *s);
-    if (!s) return false;
+    if (!s) { SDL_Quit(); return false; }
+    s->wake_event = SDL_RegisterEvents(1);
+    if (s->wake_event == 0) { free(s); SDL_Quit(); return false; }
     app->plat = s;
     SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
     if (!app->desc.fixed_size) flags |= SDL_WINDOW_RESIZABLE;
@@ -448,6 +452,12 @@ static void cui__sdl3_event(cui_app *app, SDL_Event *e) {
     case SDL_EVENT_DROP_COMPLETE: cui__sdl3_drop_flush(app); break;
     default: break;
     }
+}
+
+/** Interrupt the window wait from a worker without touching the UI. */
+void cui__plat_wake(cui_app *app) {
+    SDL_Event event = { .type = cui__s3(app)->wake_event };
+    SDL_PushEvent(&event);
 }
 
 void cui__plat_wait(cui_app *app, double timeout) {

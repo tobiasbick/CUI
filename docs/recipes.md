@@ -163,7 +163,7 @@ int main(void) {
 
 ## A long task on another thread
 
-A `cui_ctx` belongs to one thread. Do the work on another thread, share plain data with it, and read that data in the frame function. Never call CUI from the worker.
+A `cui_ctx` belongs to one thread. Do the work on another thread, share plain data with it, and read that data in the frame function. In this callback example, the worker never calls CUI.
 
 ```c
 #define _POSIX_C_SOURCE 200809L   /* nanosleep */
@@ -214,6 +214,8 @@ int main(void) {
 ```
 
 The call that matters is `cui_request_wakeup`. An app with nothing to animate sleeps until there is input, so without it the bar would only move when the mouse does. This program uses POSIX threads; on Windows use `CreateThread`, or the pthreads that MinGW provides. For more than a number, protect the shared data with a mutex and copy it out at the start of the frame.
+
+In the loop form, pass the app to the worker and call `cui_app_wake(app)` after each `atomic_store`. Join the worker after the loop and before `cui_app_destroy`. See [Other threads](apps.md#other-threads).
 
 ## Something that changes with time
 

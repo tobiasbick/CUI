@@ -42,6 +42,7 @@ struct cui_app {
     void (*frame_cb)(cui_ctx *ui, void *user);
     void *frame_user;
     bool in_live_resize;
+    long wake_posted;          /* cui_app_wake told the backend since this frame began */
     void *plat;                /* backend state */
     bool title_bar;            /* the app draws the caption instead of the system */
     bool (*set_custom_title_bar)(cui_app *app, bool custom);   /* optional window-thread frame change */
@@ -65,6 +66,7 @@ void cui__plat_present(cui_app *app, const void *bgra, int w, int h, int stride)
  * backend cannot, and the whole buffer is shown instead */
 bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int stride, int x, int y, int pw, int ph);
 void cui__plat_wait(cui_app *app, double timeout);   /* < 0 waits for the next event */
+void cui__plat_wake(cui_app *app);                   /* ends cui__plat_wait; called from any thread */
 void cui__plat_metrics(cui_app *app, float *w, float *h, float *scale, int *fb_w, int *fb_h);
 void cui__plat_set_title(cui_app *app, const char *title);
 void cui__plat_set_size(cui_app *app, int w, int h);

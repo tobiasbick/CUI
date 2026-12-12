@@ -118,7 +118,9 @@ Do not do slow work in the frame function. Reading a large file or waiting on th
 
 ## Other threads
 
-A `cui_ctx` is used from one thread. Run long work on another thread, share plain data with it (an atomic, or a struct behind a mutex), and read that data in the frame function. The worker never calls CUI. While it runs, call `cui_request_wakeup` each frame so the interface keeps up. [Recipes](recipes.md#a-long-task-on-another-thread) has the whole program.
+A `cui_ctx` is used from one thread. Run long work on another thread, share plain data with it (an atomic, or a struct behind a mutex), and read that data in the frame function. In the callback form the worker never calls CUI. While it runs, call `cui_request_wakeup` each frame so the interface keeps up. [Recipes](recipes.md#a-long-task-on-another-thread) has the whole program.
+
+In the loop form, call `cui_app_wake(app)` from the worker after publishing a result. The window can sleep between results. Calls that arrive before the window finishes waiting share a wake. Use an atomic or a mutex to share the result. Join the worker before `cui_app_destroy`. Only `cui_app_wake` may run on the worker. Passing `NULL` does nothing.
 
 ## What components hand back
 
